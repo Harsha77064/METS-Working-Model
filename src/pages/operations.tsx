@@ -115,7 +115,7 @@ export function AttendancePage({ ctx }: { ctx: Ctx }) {
   const rows = (summary.data?.items || []).filter(r => `${r.employee.name} ${r.employee.code} ${r.team || ''}`.toLowerCase().includes(q))
   const total = (k: 'present' | 'late' | 'absent' | 'leave') => rows.reduce((n, r) => n + r[k], 0)
   return <>
-    <PageHeading title="Attendance & Leave" subtitle="Face-verified check-in / check-out, corrections, leave and exceptions"/>
+    <PageHeading title="Attendance & Leave" subtitle="Check-in / check-out, corrections, leave and exceptions"/>
     <Tabs value={tab} onChange={setTab} items={[['daily', 'Monthly attendance'], ['face', `Face exceptions (${pending(faces)})`], ['corrections', `Corrections (${pending(corrections)})`], ['leave', `Leave requests (${pending(leaves)})`], ['holidays', 'Holidays']]}/>
     {tab === 'daily' ? <>
       <div className="month-control"><label>Attendance month <input className="control" type="month" value={month} onChange={e => e.target.value && setMonth(e.target.value)}/></label><span>Work days follow each team's schedule; holidays and weekly offs are excluded</span></div>

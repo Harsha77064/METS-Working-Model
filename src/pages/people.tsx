@@ -75,7 +75,7 @@ function EmployeeDialog({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
         <label>Role<select className="control" name="role" defaultValue="executive"><option value="executive">Market Executive</option><option value="team_lead">Team Lead</option></select></label>
         <label>Team<select className="control" name="team" defaultValue={ctx.teams[0]?.id ?? ''}><option value="">No team yet</option>{ctx.teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         <label>Territory<input className="control" name="territory" placeholder="e.g. Zone 3"/></label>
-        <label>Joined on<input className="control" name="joined" type="date"/></label>
+        <label>Joined on (today if blank)<input className="control" name="joined" type="date"/></label>
         <label>Salary structure<select className="control" name="structure" defaultValue=""><option value="">Not assigned</option>{(structures.data || []).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
         <label>Temporary password<input className="control" name="password" type="password" minLength={8} autoComplete="new-password" placeholder="At least 8 characters" required/></label>
       </div>

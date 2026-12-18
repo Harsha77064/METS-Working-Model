@@ -2,13 +2,14 @@ import { useState, type FormEvent } from 'react'
 import { api, type ApiComponent, type ApiDeduction, type ApiPayrollLine, type ApiRule, type ApiStructure } from '../api'
 import { Card, DialogFrame, EditableNumber, EditableText, LoadState, PageHeading, Pill, Tabs, currency, downloadCsv, fmtDate, lastMonth, monthName, plural, todayIso, useLoad, type Ctx } from '../ui'
 
-const RULE_LABEL: Record<ApiComponent['calculation'], string> = { base: 'Fixed monthly salary (prorated by paid days)', fixed: 'Fixed amount every month', attendance_threshold: 'Paid when attendance meets the threshold', achievement_slab: 'From the incentive slabs' }
+const RULE_LABEL: Record<ApiComponent['calculation'], string> = { base: 'Fixed monthly salary from the structure', fixed: 'Fixed amount every month', attendance_threshold: 'Paid when attendance meets the threshold', achievement_slab: 'From the incentive slabs' }
 
 // ---------------------------------------------------------------- salary and incentives
 
 export function SalaryPage({ ctx }: { ctx: Ctx }) {
   const [tab, setTab] = useState('structures')
   const [creating, setCreating] = useState(false)
+  const [addingComponent, setAddingComponent] = useState(false)
   const structures = useLoad(() => api<ApiStructure[]>('/admin/salary-structures'), [])
   const components = useLoad(() => api<ApiComponent[]>('/admin/salary-components'), [])
   const rules = useLoad(() => api<ApiRule[]>('/admin/incentive-rules'), [])
@@ -45,12 +46,13 @@ export function SalaryPage({ ctx }: { ctx: Ctx }) {
       {!!structures.data?.length && <div className="table-scroll"><table><thead><tr><th>STRUCTURE</th><th>CODE</th><th>VERSION</th><th>EFFECTIVE</th><th>FIXED MONTHLY (₹)</th><th>EMPLOYEES</th><th/></tr></thead>
         <tbody>{structures.data.map(s => <tr key={s.id}><td><EditableText value={s.name} onSave={name => void saveStructure({ ...s, name })}/></td><td>{s.code}</td><td>v{s.version}</td><td>{fmtDate(s.effective_from)}</td><td><EditableNumber value={s.fixed_amount} onSave={v => v !== null && v >= 0 && void saveStructure({ ...s, fixed_amount: v })}/></td><td>{ctx.staff.filter(e => e.salary_structure_id === s.id).length}</td><td><button className="btn btn-small" onClick={() => void remover<ApiStructure>('salary-structures', structures)(s)}>Remove</button></td></tr>)}</tbody></table></div>}
       <p>Fixed monthly salary is the base before attendance and achievement rules are applied. A structure still assigned to someone can't be removed.</p></Card>
-    : tab === 'components' ? <Card><h2>Salary components</h2><LoadState {...components}/>
-      {!!components.data?.length && <div className="table-scroll"><table><thead><tr><th>COMPONENT</th><th>TYPE</th><th>RULE</th><th>THRESHOLD %</th><th>AMOUNT (₹)</th><th>ENABLED</th></tr></thead>
+    : tab === 'components' ? <Card><h2>Salary components</h2><LoadState {...components} empty={!components.data?.length && 'No components yet. Attendance bonuses and incentive slabs are only paid through a component, so add them here.'}/>
+      {!!components.data?.length && <div className="table-scroll"><table><thead><tr><th>COMPONENT</th><th>TYPE</th><th>RULE</th><th>THRESHOLD %</th><th>AMOUNT (₹)</th><th>ENABLED</th><th/></tr></thead>
         <tbody>{components.data.map(c => <tr key={c.id}><td>{c.name}</td><td>{c.kind === 'earning' ? 'Earning' : 'Deduction'}</td><td>{RULE_LABEL[c.calculation]}</td>
           <td>{c.calculation === 'attendance_threshold' ? <EditableNumber value={c.threshold} onSave={v => void saveComponent({ ...c, threshold: v })} allowEmpty/> : '—'}</td>
           <td>{c.calculation === 'fixed' || c.calculation === 'attendance_threshold' ? <EditableNumber value={c.amount} onSave={v => v !== null && void saveComponent({ ...c, amount: v })}/> : 'From structure / slabs'}</td>
-          <td><input type="checkbox" checked={c.enabled} onChange={e => void saveComponent({ ...c, enabled: e.target.checked })}/></td></tr>)}</tbody></table></div>}
+          <td><input type="checkbox" checked={c.enabled} onChange={e => void saveComponent({ ...c, enabled: e.target.checked })}/></td><td><button className="btn btn-small" onClick={() => void remover<ApiComponent>('salary-components', components)(c)}>Remove</button></td></tr>)}</tbody></table></div>}
+      <button className="btn" onClick={() => setAddingComponent(true)}>+ Add component</button>
       <div className="detail-note">Changes are saved as soon as you leave a field.</div></Card>
     : tab === 'rules' ? <Card><h2>Achievement incentive slabs</h2><LoadState {...rules}/>
       {!!rules.data?.length && <div className="table-scroll"><table><thead><tr><th>FROM %</th><th>TO %</th><th>INCENTIVE (₹)</th><th>MIN ATTENDANCE %</th><th/></tr></thead>
@@ -64,8 +66,36 @@ export function SalaryPage({ ctx }: { ctx: Ctx }) {
       <div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>ROLE</th><th>STRUCTURE</th><th>FIXED SALARY</th></tr></thead>
         <tbody>{ctx.staff.filter(e => e.status === 'active').map(e => { const s = structures.data?.find(x => x.id === e.salary_structure_id); return <tr key={e.id}><td>{e.name}<br/><small>{e.code}</small></td><td>{e.role_label}</td><td><select className="control" value={e.salary_structure_id ?? ''} onChange={ev => void assign(e.id, ev.target.value)}><option value="">Not assigned</option>{(structures.data || []).map(x => <option value={x.id} key={x.id}>{x.name}</option>)}</select></td><td>{s ? currency(s.fixed_amount) : '—'}</td></tr> })}</tbody></table></div>
       <p className="detail-note">People without a structure are skipped when payroll is calculated.</p></Card>}
+    {addingComponent && <ComponentDialog ctx={ctx} existing={components.data || []} onClose={() => setAddingComponent(false)} onSaved={c => components.setData(l => l ? [...l, c] : [c])}/>}
     {creating && <StructureDialog ctx={ctx} onClose={() => setCreating(false)} onSaved={s => { structures.setData(l => l ? [...l, s] : [s]); setTab('structures') }}/>}
   </>
+}
+
+function ComponentDialog({ ctx, existing, onClose, onSaved }: { ctx: Ctx; existing: ApiComponent[]; onClose: () => void; onSaved: (c: ApiComponent) => void }) {
+  // Fixed salary and the incentive slabs may each be paid only once.
+  const used = (rule: ApiComponent['calculation']) => existing.some(c => c.calculation === rule)
+  const rules = (Object.keys(RULE_LABEL) as ApiComponent['calculation'][]).filter(r => !((r === 'base' || r === 'achievement_slab') && used(r)))
+  const [rule, setRule] = useState(rules[0])
+  const [busy, setBusy] = useState(false)
+  const amount = rule === 'fixed' || rule === 'attendance_threshold'
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const f = new FormData(event.currentTarget)
+    setBusy(true)
+    try {
+      const c = await api<ApiComponent>('/admin/salary-components', { method: 'POST', body: { name: String(f.get('name')).trim(), kind: amount ? f.get('kind') : 'earning', calculation: rule, amount: amount ? Number(f.get('amount')) : 0, threshold: rule === 'attendance_threshold' ? Number(f.get('threshold')) : null, enabled: true } })
+      onSaved(c); ctx.notify(`${c.name} was added.`); onClose()
+    } catch (e) { ctx.fail(e) } finally { setBusy(false) }
+  }
+  return <DialogFrame title="Add salary component" description="One part of everyone's monthly salary, such as an allowance or a bonus." onClose={onClose}>
+    <form className="dialog-form" onSubmit={submit}><div className="dialog-fields">
+      <label>Component name<input className="control" name="name" required maxLength={120} autoFocus placeholder="e.g. Travel allowance"/></label>
+      <label>How it is worked out<select className="control" name="rule" value={rule} onChange={e => setRule(e.target.value as ApiComponent['calculation'])}>{rules.map(r => <option key={r} value={r}>{RULE_LABEL[r]}</option>)}</select></label>
+      {amount && <label>Type<select className="control" name="kind" defaultValue="earning"><option value="earning">Earning</option><option value="deduction">Deduction</option></select></label>}
+      {amount && <label>Amount (₹)<input className="control" name="amount" type="number" min="0" step="1" required/></label>}
+      {rule === 'attendance_threshold' && <label>Minimum attendance %<input className="control" name="threshold" type="number" min="0" max="100" defaultValue={90} required/></label>}
+    </div><div className="dialog-actions"><button className="btn" type="button" onClick={onClose}>Cancel</button><button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add component'}</button></div></form>
+  </DialogFrame>
 }
 
 function StructureDialog({ ctx, onClose, onSaved }: { ctx: Ctx; onClose: () => void; onSaved: (s: ApiStructure) => void }) {

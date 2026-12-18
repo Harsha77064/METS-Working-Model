@@ -112,7 +112,7 @@ function SignIn({ onSignIn }: { onSignIn: (p: Profile) => void }) {
       <div className="signin-brand-copy">
         <span className="signin-eyebrow">METS · ADMIN CONSOLE</span>
         <h1>Field activity, verified.<br/>Targets and payroll, traceable.</h1>
-        <p>Employees, teams, attendance with face verification, visit approvals, targets and payroll in one place.</p>
+        <p>Employees, teams, GPS attendance, visit approvals, targets and payroll in one place.</p>
         <div className="signin-illustration" aria-hidden="true"><span>METS</span></div>
       </div>
     </section>

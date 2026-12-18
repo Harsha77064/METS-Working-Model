@@ -157,12 +157,12 @@ export function AuditPage({ ctx }: { ctx: Ctx }) {
 
 // ---------------------------------------------------------------- settings
 
-type ServerSettings = Record<string, string | number>
+type ServerSettings = Record<string, string | number | boolean>
 export function SettingsPage({ ctx: _ctx }: { ctx: Ctx }) {
   const s = useLoad(() => api<ServerSettings>('/admin/settings'), [])
   const v = s.data
   const groups: [string, [string, string][]][] = v ? [
-    ['Face authentication (attendance)', [['Face check', v.face_provider === 'stub' ? 'Stub: every selfie passes. Connect a provider before go-live.' : String(v.face_provider)], ['Selfie must be taken within', `${v.gps_max_age_seconds} seconds of the GPS reading`], ['GPS accuracy needed to check in', `${v.gps_max_accuracy_m} m or better`]]],
+    ['Attendance & face check', [['Face check', v.face_check_enabled === false ? 'Off: password sign-in and GPS check-in, no selfies' : v.face_provider === 'stub' ? 'Stub: every selfie passes. Connect a provider before go-live.' : String(v.face_provider)], ['GPS reading must be taken within', `${v.gps_max_age_seconds} seconds of check-in`], ['GPS accuracy needed to check in', `${v.gps_max_accuracy_m} m or better`]]],
     ['Tracking & privacy', [['Tracking window', 'Check-in → check-out only'], ['Location shown as stale after', `${v.live_stale_minutes} minutes without an update`], ['Time zone', String(v.timezone)]]],
     ['Visit evidence rules', [['Photos per visit', `Up to ${v.max_visit_photos}`], ['Largest photo', `${v.max_upload_mb} MB · JPG or PNG`], ['Visit flagged when GPS is older than', `${v.visit_location_max_age_minutes} minutes`], ['Visit flagged when GPS accuracy is worse than', `${v.gps_max_accuracy_m} m`]]],
     ['Sessions & security', [['Sign-in lasts', `${Math.round(Number(v.access_token_minutes) / 60)} hours, renewed for up to ${v.refresh_token_days} days`], ['Photo links expire after', `${v.photo_link_minutes} minutes`], ['Server', API_BASE]]],
@@ -217,7 +217,8 @@ export function HelpPage({ ctx }: { ctx: Ctx }) {
     <div className="split-layout">
       <Card><h2>Quick links</h2>{(['Employees', 'Payroll', 'Notifications', 'Salary & Incentives', 'Performance'] as Page[]).map(d => <div className="setting-row" key={d}><span>{d}</span><button className="btn btn-small" onClick={() => ctx.go(d)}>Open</button></div>)}</Card>
       <Card><h2>Common tasks</h2>
-        <div className="detail-note">New employee: Employees → Add employee. They sign in to the mobile app with their employee ID and the temporary password, then take a selfie. Upload a face reference photo from their record.</div>
+        <div className="detail-note">New team: Teams → Create team, then add its Team Lead from Employees with that team selected. The first Team Lead added to a team leads it.</div>
+        <div className="detail-note">New employee: Employees → Add employee. They sign in to the mobile app with their employee ID and that password. When the face check is on, also upload a face reference photo from their record.</div>
         <div className="detail-note">Payroll: everyone needs a salary structure (Salary &amp; Incentives → Employee assignment). Then Payroll → choose the month → Calculate → Verify → Approve batch → Mark paid.</div>
         <div className="detail-note">Visits: Team Leads decide most visits. Flagged or disputed ones are escalated to you under Field Visits → Escalated to you.</div>
       </Card>
