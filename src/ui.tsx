@@ -96,7 +96,7 @@ export function BarList({ rows, empty = 'No data for this period.' }: { rows: { 
 }
 
 // A number field that saves when you leave it, not on every keystroke.
-export function EditableNumber({ value, onSave, allowEmpty = false, placeholder }: { value: number | null; onSave: (v: number | null) => void; allowEmpty?: boolean; placeholder?: string }) {
+export function EditableNumber({ value, onSave, allowEmpty = false, placeholder, compact = false }: { value: number | null; onSave: (v: number | null) => void; allowEmpty?: boolean; placeholder?: string; compact?: boolean }) {
   const [text, setText] = useState(value == null ? '' : String(value))
   useEffect(() => setText(value == null ? '' : String(value)), [value])
   const commit = () => {
@@ -104,7 +104,7 @@ export function EditableNumber({ value, onSave, allowEmpty = false, placeholder 
     if (next === value || (next === null && !allowEmpty) || (next !== null && Number.isNaN(next))) { setText(value == null ? '' : String(value)); return }
     onSave(next)
   }
-  return <input className="control" type="number" value={text} placeholder={placeholder} onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}/>
+  return <input className={compact ? 'control control-compact' : 'control'} type="number" value={text} placeholder={placeholder} onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}/>
 }
 
 export function EditableText({ value, onSave }: { value: string; onSave: (v: string) => void }) {
