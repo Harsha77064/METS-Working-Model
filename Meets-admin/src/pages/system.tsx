@@ -101,11 +101,11 @@ export function NotificationsPage({ ctx }: { ctx: Ctx }) {
     {tab === 'inbox' ? <Card><h2>Inbox</h2><LoadState {...inbox} empty={!items.length && 'No messages. Requests that need you show on the Dashboard under Needs attention.'}/>
       {items.map(n => <div className="person-row" key={n.id}><span className={`pill ${n.read ? 'gray' : 'blue'}`}>{n.read ? 'Read' : 'New'}</span><b>{n.title}<small>{n.body ? `${n.body} · ` : ''}{fmtDateTime(n.created_at)}</small></b>{!n.read && <button className="btn btn-small" onClick={() => void markRead(n)}>Mark read</button>}</div>)}</Card>
       : <div className="split-layout">
-        <Card><h2>Announcement to employees</h2><form className="dialog-form" onSubmit={send}>
+        <Card><h2>Announcement to employees</h2><form className="announce-form" onSubmit={send}>
           <label>Audience<select className="control" name="audience" defaultValue=""><option value="">All active employees ({ctx.staff.filter(e => e.status === 'active').length})</option>{ctx.teams.filter(t => t.status === 'active').map(t => <option key={t.id} value={t.id}>Team: {t.name}</option>)}</select></label>
           <label>Title<input className="control" name="title" maxLength={200} required placeholder="e.g. Office closed on Friday"/></label>
-          <label>Message<textarea className="control" name="body" rows={4} maxLength={2000} placeholder="Optional details"/></label>
-          <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Sending…' : 'Send announcement'}</button>
+          <label className="announce-wide">Message<textarea className="control" name="body" rows={4} maxLength={2000} placeholder="Optional details"/></label>
+          <div className="announce-wide announce-actions"><button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Sending…' : 'Send announcement'}</button></div>
         </form><p className="detail-note">It appears in the notifications of the Executive and Team Lead apps.</p></Card>
         <Card><h2>Recently sent</h2><LoadState {...sent} empty={!sent.data?.items.length && 'Nothing sent yet.'}/>
           {sent.data?.items.map(a => <div className="person-row" key={a.id}><span className="pill blue">Sent</span><b>{String(a.detail.title || '')}<small>{a.detail.team_id ? `Team: ${ctx.teams.find(t => t.id === a.detail.team_id)?.name || a.detail.team_id}` : 'All employees'} · {String(a.detail.recipients ?? '?')} people · {fmtDateTime(a.created_at)}</small></b></div>)}</Card>

@@ -140,6 +140,25 @@ export function AttendancePage({ ctx }: { ctx: Ctx }) {
 
 // ---------------------------------------------------------------- live tracking
 
+// One pin per person sharing a location, placed by their coordinates relative to each other.
+// Hovering (or focusing) a pin shows the person's name.
+function TrackingMap({ people, selectedId, onSelect }: { people: ApiLive[]; selectedId?: number; onSelect: (id: number) => void }) {
+  const pts = people.map(p => ({ p, lat: p.location!.latitude, lng: p.location!.longitude }))
+  const lats = pts.map(x => x.lat), lngs = pts.map(x => x.lng)
+  const [minLat, maxLat, minLng, maxLng] = [Math.min(...lats), Math.max(...lats), Math.min(...lngs), Math.max(...lngs)]
+  const spread = (v: number, lo: number, hi: number) => hi - lo < 1e-6 ? 0.5 : (v - lo) / (hi - lo)
+  return <div className="map-placeholder larger"><div className="map-roads"/>
+    {pts.map(({ p, lat, lng }) => {
+      const left = 12 + spread(lng, minLng, maxLng) * 76, top = 12 + (1 - spread(lat, minLat, maxLat)) * 70
+      const live = p.location!.freshness === 'live'
+      return <button type="button" key={p.employee.id} className={`map-pin ${live ? 'pin-live' : 'pin-stale'} ${selectedId === p.employee.id ? 'pin-selected' : ''}`}
+        style={{ left: `${left}%`, top: `${top}%` }} aria-label={`${p.employee.name}${live ? '' : ' (stale)'}`} onClick={() => onSelect(p.employee.id)}>
+        <MapPin size={26} fill="currentColor"/><span className="pin-tip">{p.employee.name}</span></button>
+    })}
+    {!pts.length && <b>No one is sharing a location right now</b>}
+  </div>
+}
+
 export function TrackingPage({ ctx }: { ctx: Ctx }) {
   const live = useLoad(() => api<{ items: ApiLive[] }>('/admin/tracking/live'), [])
   const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -155,7 +174,7 @@ export function TrackingPage({ ctx }: { ctx: Ctx }) {
     <PageHeading title="Live Tracking" subtitle="Live / last-known location during check-in to check-out only"><button className="btn" onClick={reload}><RefreshCw size={15}/>Refresh</button></PageHeading>
     <div className="toolbar"><div className="module-search"><Search size={16}/><input placeholder="Find employee..." value={ctx.query} onChange={e => ctx.setQuery(e.target.value)}/></div><span className="detail-note">Refreshes every minute. Locations are shared only while someone is checked in.</span></div>
     <div className="split-layout tracking-layout">
-      <Card className="big-map"><MapPlaceholder caption={loc ? `${active.employee.name} · ${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}` : 'Select someone who is checked in'}/></Card>
+      <Card className="big-map"><TrackingMap people={rows.filter(r => r.location)} selectedId={active?.employee.id} onSelect={setSelectedId}/></Card>
       <div>
         <Card><h2>Field staff ({rows.filter(r => r.location).length} sharing of {rows.length})</h2><LoadState {...live} empty={!rows.length && 'No active team members.'}/>
           {rows.map(i => <button className={`person-row tracking-person ${active?.employee.id === i.employee.id ? 'selected-row' : ''}`} key={i.employee.id} onClick={() => setSelectedId(i.employee.id)}><b>{i.employee.name}<small>{i.team}{i.location ? ` · ${fmtTime(i.location.captured_at)}` : ''}</small></b><Pill tone={tone(i)}>{label(i)}</Pill></button>)}</Card>
