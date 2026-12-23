@@ -5,8 +5,9 @@ import '../theme/app_theme.dart';
 
 /// Square photo box used on the New visit form and Visit detail screens.
 ///
-/// Photos taken on the phone show the real image. Sample visits have no image,
-/// so they show a colored box. Photos stored on AWS will need NetworkImage(url).
+/// Shows the photo just taken on the phone, or the server's copy from its
+/// link. Sample visits have neither, so they show a colored box, and so does
+/// a link that fails to load.
 class PhotoTile extends StatelessWidget {
   const PhotoTile({
     super.key,
@@ -26,18 +27,26 @@ class PhotoTile extends StatelessWidget {
     Color(0xFF4E3B5A),
   ];
 
+  ImageProvider? get _image {
+    if (photo.bytes != null) return MemoryImage(photo.bytes!);
+    final url = photo.url;
+    return url == null || url.isEmpty ? null : NetworkImage(url);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final image = _image;
     return AspectRatio(
       aspectRatio: 1, // always a square, whatever the width
       child: Container(
         decoration: BoxDecoration(
           color: _colors[index % _colors.length],
-          image: photo.bytes == null
+          image: image == null
               ? null
               : DecorationImage(
-                  image: MemoryImage(photo.bytes!),
+                  image: image,
                   fit: BoxFit.cover,
+                  onError: (_, _) {}, // keep the colored box
                 ),
           borderRadius: BorderRadius.circular(10),
         ),

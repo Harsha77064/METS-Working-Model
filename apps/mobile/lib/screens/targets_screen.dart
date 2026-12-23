@@ -52,7 +52,7 @@ class _TargetsScreenState extends State<TargetsScreen> {
               _AssignedCard(targets: report.targets),
               const SizedBox(height: 12),
               if (report.visitsPerWeek.isNotEmpty)
-                _WeeklyCard(weeks: report.visitsPerWeek),
+                WeeklyVisitsCard(weeks: report.visitsPerWeek),
             ],
           ),
         ),
@@ -245,14 +245,19 @@ class _TargetRow extends StatelessWidget {
 }
 
 /// A bar chart made of plain Containers, so no chart package is needed.
-class _WeeklyCard extends StatelessWidget {
-  const _WeeklyCard({required this.weeks});
+/// Copes with no weeks at all and with weeks that all have zero visits
+/// (a fresh account), which used to give NaN bar heights.
+class WeeklyVisitsCard extends StatelessWidget {
+  const WeeklyVisitsCard({super.key, required this.weeks});
 
   final Map<String, int> weeks;
 
   @override
   Widget build(BuildContext context) {
-    final highest = weeks.values.reduce(max);
+    final highest = weeks.isEmpty ? 0 : weeks.values.reduce(max);
+    // Zero-visit weeks still get a thin bar so the chart's floor is visible.
+    double barHeight(int visits) =>
+        highest == 0 ? 2 : max(2, 90 * visits / highest);
     const small = TextStyle(fontSize: 12, fontWeight: FontWeight.w600);
 
     return Card(
@@ -266,33 +271,43 @@ class _WeeklyCard extends StatelessWidget {
               style: TextStyle(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 16),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end, // bars share a floor
-              spacing: 12,
-              children: [
-                for (final MapEntry(key: week, value: visits) in weeks.entries)
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Text('$visits', style: small),
-                        const SizedBox(height: 4),
-                        Container(
-                          height: 90 * visits / highest,
-                          decoration: BoxDecoration(
-                            color: AppColors.primary,
-                            borderRadius: BorderRadius.circular(4),
+            if (weeks.isEmpty)
+              const Text(
+                'No visits recorded yet.',
+                style: TextStyle(color: AppColors.textSecondary),
+              )
+            else
+              Row(
+                crossAxisAlignment:
+                    CrossAxisAlignment.end, // bars share a floor
+                spacing: 12,
+                children: [
+                  for (final MapEntry(key: week, value: visits)
+                      in weeks.entries)
+                    Expanded(
+                      child: Column(
+                        children: [
+                          Text('$visits', style: small),
+                          const SizedBox(height: 4),
+                          Container(
+                            height: barHeight(visits),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          week,
-                          style: small.copyWith(color: AppColors.textSecondary),
-                        ),
-                      ],
+                          const SizedBox(height: 8),
+                          Text(
+                            week,
+                            style: small.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-              ],
-            ),
+                ],
+              ),
           ],
         ),
       ),
