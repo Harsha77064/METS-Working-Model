@@ -1,0 +1,19 @@
+{
+  "name": "mets-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "METS (FieldForce): backend, admin dashboard, mobile app and shared packages",
+  "workspaces": [
+    "apps/dashboard",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @mets/dashboard",
+    "build": "npm run build -w @mets/dashboard",
+    "typecheck": "npm run typecheck -w @mets/dashboard",
+    "test:e2e": "playwright test -c tests/e2e/playwright.config.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  }
+}

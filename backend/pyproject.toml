@@ -1,0 +1,16 @@
+[project]
+name = "mets-backend"
+version = "0.1.0"
+description = "METS API: FastAPI + PostgreSQL backend for the mobile app and admin dashboard"
+requires-python = ">=3.12"
+# Install with: pip install -r requirements.txt  (dev tools: requirements-dev.txt)
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,48 @@
+# Runs the database, backend and admin dashboard together:
+#   docker compose up --build
+# Dashboard: http://localhost:5173   API: http://localhost:8000/api/v1/health
+# Then create the first admin:  docker compose exec backend python -m app.create_admin
+# Set POSTGRES_PASSWORD and SECRET_KEY in a .env file next to this one before using it for anything real.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: mets
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d mets"]
+      interval: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/mets
+      SECRET_KEY: ${SECRET_KEY:-dev-only-secret-change-me-in-production-0123456789}
+      FACE_CHECK_ENABLED: ${FACE_CHECK_ENABLED:-false}
+      UPLOAD_DIR: /srv/uploads
+    volumes:
+      - uploads:/srv/uploads
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: apps/dashboard/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000/api/v1}
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
+volumes:
+  db-data:
+  uploads:

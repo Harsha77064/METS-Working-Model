@@ -1,0 +1,6 @@
+{
+  "extends": "@mets/config/tsconfig.base.json",
+  "include": [
+    "src"
+  ]
+}

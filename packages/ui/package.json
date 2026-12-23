@@ -1,0 +1,17 @@
+{
+  "name": "@mets/ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared METS components (cards, tabs, dialogs, editable cells) and formatters",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.tsx"
+  },
+  "dependencies": {
+    "@mets/types": "*"
+  },
+  "peerDependencies": {
+    "lucide-react": ">=0.468.0",
+    "react": ">=19"
+  }
+}

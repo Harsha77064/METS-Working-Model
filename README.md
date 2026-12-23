@@ -4,10 +4,46 @@ Everything for METS (FieldForce) in one place: the backend, the admin dashboard,
 
 | Folder | What it is | Built with |
 | --- | --- | --- |
-| [`METS-backend`](METS-backend) | API and database for both apps | Python, FastAPI, PostgreSQL |
-| [`Meets-admin`](Meets-admin) | Admin dashboard for head office | React, TypeScript, Vite |
-| [`Flutter-Project-METS`](Flutter-Project-METS) | One mobile app for Market Executives and Team Leads. It opens the right screens for whoever signs in | Flutter |
-| [`Docs`](Docs) | Budget, demo script and prototype screens | PDF |
+| [`backend`](backend) | API and database for both apps | Python, FastAPI, PostgreSQL |
+| [`apps/dashboard`](apps/dashboard) | Admin dashboard for head office | React, TypeScript, Vite |
+| [`apps/mobile`](apps/mobile) | One mobile app for Market Executives and Team Leads. It opens the right screens for whoever signs in | Flutter |
+| [`packages`](packages) | Code shared by the web frontends | TypeScript |
+| [`tests/e2e`](tests/e2e) | Browser tests, one folder per app | Playwright |
+| [`docs`](docs) | Budget, demo script and prototype screens | PDF |
+
+### Repository layout
+
+```
+METS-Working-Model/
+├── apps/
+│   ├── dashboard/            # Admin dashboard (React + Vite)
+│   │   └── src/
+│   │       ├── features/     # One folder per area: operations, people, performance, payroll, system, auth
+│   │       ├── layouts/      # Dashboard shell (sidebar, top bar) and shared page context
+│   │       ├── routes.tsx    # Which page each sidebar item opens
+│   │       └── main.tsx
+│   └── mobile/               # Flutter app for Executives and Team Leads
+├── backend/                  # FastAPI server
+│   ├── app/
+│   │   ├── api/v1/           # Routes: /auth, field (Executive), team-lead, /admin
+│   │   ├── core/             # Settings, database, sign-in and roles, errors, time helpers
+│   │   ├── models/           # SQLAlchemy tables
+│   │   ├── schemas/          # Request bodies (Pydantic) and JSON responses
+│   │   ├── services/         # Business rules: attendance, visits, targets, payroll, photos, face check
+│   │   └── main.py
+│   ├── alembic/              # Database migrations
+│   ├── tests/                # pytest
+│   └── pyproject.toml
+├── packages/                 # Shared by the web frontends
+│   ├── ui/                   # Cards, tabs, dialogs, editable cells, formatters
+│   ├── api-client/           # Typed fetch wrapper with token refresh
+│   ├── config/               # Shared TypeScript settings
+│   └── types/                # Shapes of the API responses
+├── tests/e2e/                # Playwright suites, one folder per app (dashboard/)
+├── docs/
+├── docker-compose.yml        # Database + backend + dashboard in containers
+└── package.json              # npm workspaces root
+```
 
 How the pieces fit:
 
@@ -43,7 +79,7 @@ cd METS-Working-Model
 
 ## 3. Set up and start the backend (first time)
 
-Open PowerShell in the `METS-backend` folder.
+Open PowerShell in the `backend` folder.
 
 1. Create the database (it asks for your PostgreSQL password):
 
@@ -78,7 +114,7 @@ Open PowerShell in the `METS-backend` folder.
    .venv\Scripts\python -m app.create_admin
    ```
 
-   Want sample data to explore instead? Use `.venv\Scripts\python -m app.seed` in place of `app.create_admin`. The demo logins are listed in [METS-backend/README.md](METS-backend/README.md#demo-logins).
+   Want sample data to explore instead? Use `.venv\Scripts\python -m app.seed` in place of `app.create_admin`. The demo logins are listed in [backend/README.md](backend/README.md#demo-logins).
 
 5. Start the server:
 
@@ -90,7 +126,7 @@ Open PowerShell in the `METS-backend` folder.
 
 ## 4. Start the admin dashboard
 
-Open a **second** PowerShell window in the `Meets-admin` folder:
+Open a **second** PowerShell window in the main `METS-Working-Model` folder (the repository root). The dashboard and the shared packages install together from there:
 
 ```powershell
 npm install
@@ -120,7 +156,7 @@ Then set up your people: **Teams** first, then **Employees** (Team Leads and Exe
    ipconfig | Select-String IPv4
    ```
 
-2. In the `Flutter-Project-METS` folder, build with that address (replace `192.168.0.191` with yours):
+2. In the `apps\mobile` folder, build with that address (replace `192.168.0.191` with yours):
 
    ```powershell
    flutter pub get
@@ -133,7 +169,7 @@ If your PC's address changes later (Wi-Fi routers can hand out a new one), build
 
 ### Option C: run the app in Chrome on the PC
 
-No phone needed. In the `Flutter-Project-METS` folder:
+No phone needed. In the `apps\mobile` folder:
 
 ```powershell
 flutter run -d chrome --web-port 5200 --dart-define=API_BASE_URL=http://localhost:8000/api/v1
@@ -144,16 +180,36 @@ flutter run -d chrome --web-port 5200 --dart-define=API_BASE_URL=http://localhos
 Once everything is set up, you only need two windows:
 
 ```powershell
-# Window 1, in METS-backend
+# Window 1, in backend
 .venv\Scripts\uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
 ```powershell
-# Window 2, in Meets-admin
+# Window 2, in the repository root
 npm run dev
 ```
 
 Then open http://localhost:5173 and the app on your phone. Press **Ctrl + C** in each window to stop.
+
+## Run everything with Docker (optional)
+
+If you have [Docker Desktop](https://www.docker.com/products/docker-desktop/), this starts PostgreSQL, the backend and the dashboard together, with no Python or Node setup:
+
+```powershell
+docker compose up --build
+docker compose exec backend python -m app.create_admin
+```
+
+Then open http://localhost:5173. Set `POSTGRES_PASSWORD` and `SECRET_KEY` in a `.env` file in the repository root before using it for anything beyond a demo.
+
+## Running the tests
+
+| What | Where | Command |
+| --- | --- | --- |
+| Backend | `backend` | `.venv\Scripts\pip install -r requirements-dev.txt`, then `.venv\Scripts\pytest` (see [backend/README.md](backend/README.md)) |
+| Dashboard type check | repository root | `npm run typecheck` |
+| Dashboard in a browser | repository root | `npm run test:e2e` (uses the Chrome installed on the PC). For the full admin walkthrough, set `$env:E2E_ADMIN_LOGIN` and `$env:E2E_ADMIN_PASSWORD` to an admin account first |
+| Mobile app | `apps\mobile` | `flutter test` |
 
 ## Trying a full demo
 
@@ -173,11 +229,11 @@ Then open http://localhost:5173 and the app on your phone. Press **Ctrl + C** in
 | `npm`, `flutter` or `psql` not recognised | Close and reopen PowerShell after installing, or add the tool to PATH |
 | Sign-in fails right after setup | Run `alembic upgrade head` and `python -m app.create_admin` again (step 3.4) |
 
-More detail on each part: [METS-backend/README.md](METS-backend/README.md) (API, rules, tests) and the READMEs in the other folders.
+More detail on each part: [backend/README.md](backend/README.md) (API, rules, tests) and the READMEs in the other folders.
 
 ## History
 
-Each folder keeps its full commit history from its earlier repository:
+Each project keeps its full commit history from its earlier repository (`git log --follow` shows it through the move into this layout):
 [METS-Backend](https://github.com/Harsha77064/METS-Backend),
 [METS-admin-dashboard](https://github.com/Harsha77064/METS-admin-dashboard) and
 [FieldForce-Marketing-Executive-Tracking-System](https://github.com/Harsha77064/FieldForce-Marketing-Executive-Tracking-System).
