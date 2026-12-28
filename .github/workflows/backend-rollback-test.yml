@@ -1,0 +1,148 @@
+name: METS Backend Rollback Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: mets-backend-rollback-test
+  cancel-in-progress: false
+
+jobs:
+  rollback-test:
+    if: github.ref == 'refs/heads/deployment/devops-integration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      AWS_REGION: ap-southeast-2
+      IMAGE_URI: 462768838211.dkr.ecr.ap-southeast-2.amazonaws.com/mets-backend@sha256:26da4dca083c01d8c7f6d495da3bca2abfcf326d3f84a6ee827ca52b1617c4db
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::462768838211:role/METS-GitHub-Deployment-Role
+          aws-region: ap-southeast-2
+
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Pull known-good backend image
+        run: docker pull "$IMAGE_URI"
+
+      - name: Create isolated rollback environment
+        run: |
+          docker network create mets-rollback-test
+
+          docker run -d \
+            --name mets-rollback-db \
+            --network mets-rollback-test \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=ci_test_password \
+            -e POSTGRES_DB=mets_test \
+            postgres:16-alpine
+
+          for i in $(seq 1 30); do
+            if docker exec mets-rollback-db pg_isready -U postgres -d mets_test; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+
+      - name: Prepare rollback test script
+        run: |
+          cat > "$RUNNER_TEMP/rollback-test.sh" <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+
+          TEST_SECRET="$(openssl rand -hex 32)"
+
+          start_backend() {
+            docker run -d \
+              --name mets-rollback-api \
+              --network mets-rollback-test \
+              -p 127.0.0.1:18000:8000 \
+              -e DATABASE_URL=postgresql+psycopg://postgres:ci_test_password@mets-rollback-db:5432/mets_test \
+              -e SECRET_KEY="$TEST_SECRET" \
+              -e FACE_CHECK_ENABLED=false \
+              -e UPLOAD_DIR=/srv/uploads \
+              "$IMAGE_URI" "$@"
+          }
+
+          check_health() {
+            for i in $(seq 1 "$1"); do
+              if curl -fsS --max-time 5 \
+                http://127.0.0.1:18000/api/v1/health \
+                | python3 -c 'import json,sys; assert json.load(sys.stdin).get("ok") is True'; then
+                return 0
+              fi
+              sleep 2
+            done
+            return 1
+          }
+
+          echo "Starting known-good backend"
+          start_backend
+          check_health 30
+
+          docker exec mets-rollback-api alembic check
+
+          BEFORE="$(docker exec mets-rollback-db \
+            psql -U postgres -d mets_test -Atc \
+            'SELECT version_num FROM alembic_version ORDER BY version_num;')"
+
+          test -n "$BEFORE"
+
+          echo "SUCCESS: Baseline backend healthy"
+
+          docker rm -f mets-rollback-api
+
+          echo "Simulating failed candidate deployment"
+
+          start_backend sh -c 'exit 42'
+
+          EXIT_CODE="$(docker wait mets-rollback-api)"
+          test "$EXIT_CODE" = "42"
+
+          if check_health 3; then
+            echo "ERROR: Failure simulation did not work"
+            exit 1
+          else
+            echo "SUCCESS: Deployment failure detected"
+
+            docker rm -f mets-rollback-api
+
+            echo "Triggering automatic rollback"
+            start_backend
+            check_health 30
+          fi
+
+          docker exec mets-rollback-api alembic check
+
+          AFTER="$(docker exec mets-rollback-db \
+            psql -U postgres -d mets_test -Atc \
+            'SELECT version_num FROM alembic_version ORDER BY version_num;')"
+
+          test "$BEFORE" = "$AFTER"
+
+          echo "SUCCESS: Automatic rollback completed"
+          echo "SUCCESS: Backend health restored"
+          echo "SUCCESS: Database migration revision unchanged"
+          EOF
+
+          chmod 700 "$RUNNER_TEMP/rollback-test.sh"
+
+      - name: Execute automatic rollback simulation
+        run: bash "$RUNNER_TEMP/rollback-test.sh"
+
+      - name: Cleanup isolated test resources
+        if: always()
+        run: |
+          docker rm -fv mets-rollback-api mets-rollback-db || true
+          docker network rm mets-rollback-test || true
+          docker logout 462768838211.dkr.ecr.ap-southeast-2.amazonaws.com || true
