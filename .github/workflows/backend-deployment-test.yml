@@ -1,0 +1,94 @@
+
+name: METS Backend Deployment Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: mets-backend-deployment-test
+  cancel-in-progress: false
+
+jobs:
+  deployment-test:
+    if: github.ref == 'refs/heads/deployment/devops-integration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      AWS_REGION: ap-southeast-2
+      IMAGE_URI: 462768838211.dkr.ecr.ap-southeast-2.amazonaws.com/mets-backend:2ba4eec8561b7f954649031593683b40971f2931
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::462768838211:role/METS-GitHub-Deployment-Role
+          aws-region: ap-southeast-2
+
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Pull candidate backend image
+        run: docker pull "$IMAGE_URI"
+
+      - name: Create isolated test network
+        run: docker network create mets-deployment-test
+
+      - name: Start isolated PostgreSQL
+        run: |
+          docker run -d \
+            --name mets-test-db \
+            --network mets-deployment-test \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=ci_test_password \
+            -e POSTGRES_DB=mets_test \
+            postgres:16-alpine
+
+          for i in $(seq 1 30); do
+            if docker exec mets-test-db pg_isready -U postgres -d mets_test; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+
+      - name: Start candidate backend
+        run: |
+          docker run -d \
+            --name mets-test-backend \
+            --network mets-deployment-test \
+            -p 127.0.0.1:18000:8000 \
+            -e DATABASE_URL=postgresql+psycopg://postgres:ci_test_password@mets-test-db:5432/mets_test \
+            -e SECRET_KEY="$(openssl rand -hex 32)" \
+            -e FACE_CHECK_ENABLED=false \
+            -e UPLOAD_DIR=/srv/uploads \
+            "$IMAGE_URI"
+
+      - name: Verify backend health
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 5 \
+              http://127.0.0.1:18000/api/v1/health \
+              | python3 -c 'import json,sys; assert json.load(sys.stdin).get("ok") is True'; then
+              echo "SUCCESS: Candidate backend is healthy"
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1
+
+      - name: Verify database migration
+        run: |
+          docker exec mets-test-backend alembic current
+          docker exec mets-test-backend alembic check
+
+      - name: Cleanup test resources
+        if: always()
+        run: |
+          docker rm -f mets-test-backend mets-test-db || true
+          docker network rm mets-deployment-test || true
+          docker logout 462768838211.dkr.ecr.ap-southeast-2.amazonaws.com || true
