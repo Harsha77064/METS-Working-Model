@@ -82,7 +82,29 @@ void main() {
     expect(visits.single.id, 'FV-2292');
     expect(sent[2].headers['Authorization'], 'Bearer secret');
   });
+  test(
+    'a new login without a refresh token clears an old refresh token',
+    () async {
+      final repo = repositoryWith((r) async {
+        switch (r.url.path) {
+          case '/v1/auth/login':
+            return ok({'login_token': 'step-1'});
+          case '/v1/auth/face':
+            return ok({'matched': true, 'access_token': 'new-access'});
+          default:
+            return ok({});
+        }
+      });
 
+      tokens.refresh = 'old-refresh';
+
+      await repo.logIn('BDE-10427', 'pass');
+      expect(await repo.verifyFace(selfie), isTrue);
+
+      expect(tokens.token, 'new-access');
+      expect(tokens.refresh, isNull);
+    },
+  );
   test('a face that does not match gives no token', () async {
     final repo = repositoryWith(
       (r) async => r.url.path.endsWith('login')
