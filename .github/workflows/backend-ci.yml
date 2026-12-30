@@ -34,6 +34,7 @@ jobs:
           --health-retries 5
 
     env:
+      DATABASE_URL: postgresql+psycopg://postgres:ci_test_password@127.0.0.1:55432/mets_migration_test
       TEST_DATABASE_URL: postgresql+psycopg://postgres:ci_test_password@127.0.0.1:55432/mets_test
 
     steps:
@@ -50,6 +51,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
+
+      - name: Create isolated migration database
+        run: PGPASSWORD=ci_test_password createdb -h 127.0.0.1 -p 55432 -U postgres mets_migration_test
+
+      - name: Validate database migrations
+        working-directory: backend
+        run: python -m alembic upgrade head
 
       - name: Run backend tests
         working-directory: backend
