@@ -30,10 +30,15 @@ function clearSession() { for (const s of [localStorage, sessionStorage]) { s.re
 let onSignedOut: () => void = () => {}
 export function setSignedOutHandler(handler: () => void) { onSignedOut = handler }
 
-async function parse(res: Response) {
+async function parse(res: Response, invalidMessage = 'The METS service returned an unexpected response. Please try again later.') {
   if (res.status === 204) return null
   const text = await res.text()
-  const body = text ? JSON.parse(text) : null
+  let body
+  try {
+    body = text ? JSON.parse(text) : null
+  } catch {
+    throw new ApiError(res.status, 'INVALID_RESPONSE', invalidMessage)
+  }
   if (!res.ok) throw new ApiError(res.status, body?.code || 'ERROR', typeof body?.detail === 'string' ? body.detail : `Request failed (${res.status})`)
   return body
 }
@@ -73,7 +78,13 @@ export async function signIn(login: string, password: string, remember: boolean)
   try {
     res = await fetch(`${API_BASE}/auth/admin/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login, password }) })
   } catch { throw new ApiError(0, 'NETWORK', `Can't reach the METS server at ${API_BASE}. Is it running?`) }
-  const body = await parse(res)
+  const unavailable = 'Sign-in is unavailable. Your credentials could not be verified. Please try again later.'
+  const body = await parse(res, unavailable)
+  if (typeof body?.access_token !== 'string' || !body.access_token.trim() ||
+      typeof body.refresh_token !== 'string' || !body.refresh_token.trim() ||
+      !body.profile || typeof body.profile !== 'object' || Array.isArray(body.profile)) {
+    throw new ApiError(res.status, 'INVALID_RESPONSE', unavailable)
+  }
   clearSession()
   const s = remember ? localStorage : sessionStorage
   s.setItem(ACCESS, body.access_token); s.setItem(REFRESH, body.refresh_token); s.setItem(PROFILE, JSON.stringify(body.profile))
