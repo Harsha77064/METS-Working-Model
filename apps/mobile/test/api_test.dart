@@ -82,7 +82,29 @@ void main() {
     expect(visits.single.id, 'FV-2292');
     expect(sent[2].headers['Authorization'], 'Bearer secret');
   });
+  test(
+    'a new login without a refresh token clears an old refresh token',
+    () async {
+      final repo = repositoryWith((r) async {
+        switch (r.url.path) {
+          case '/v1/auth/login':
+            return ok({'login_token': 'step-1'});
+          case '/v1/auth/face':
+            return ok({'matched': true, 'access_token': 'new-access'});
+          default:
+            return ok({});
+        }
+      });
 
+      tokens.refresh = 'old-refresh';
+
+      await repo.logIn('BDE-10427', 'pass');
+      expect(await repo.verifyFace(selfie), isTrue);
+
+      expect(tokens.token, 'new-access');
+      expect(tokens.refresh, isNull);
+    },
+  );
   test('a face that does not match gives no token', () async {
     final repo = repositoryWith(
       (r) async => r.url.path.endsWith('login')
@@ -201,6 +223,15 @@ void main() {
           'check_in': '2026-12-08T04:20:00Z',
         });
       }
+      if (r.url.path.endsWith('check-out')) {
+        return ok({
+          'date': '2026-12-08',
+          'status': 'late',
+          'check_in': '2026-12-08T04:20:00Z',
+          'check_out': '2026-12-08T12:30:00Z',
+        });
+      }
+
       return ok({'month': '2026-12-01', 'totals': {}, 'days': []});
     });
 
@@ -220,6 +251,12 @@ void main() {
     expect(day.checkIn, DateTime.utc(2026, 12, 8, 4, 20).toLocal());
     expect(bodyOf(sent[2]), contains('"accuracy_m":8'));
     expect(bodyOf(sent[2]), contains('name="selfie"'));
+    final checkedOut = await repo.checkOut();
+
+    expect(sent[3].method, 'POST');
+    expect(sent[3].url.path, '/v1/attendance/check-out');
+    expect(checkedOut.checkOut, DateTime.utc(2026, 12, 8, 12, 30).toLocal());
+    expect(checkedOut.worked, const Duration(hours: 8, minutes: 10));
   });
 
   test('log out deletes the token even when the server is down', () async {

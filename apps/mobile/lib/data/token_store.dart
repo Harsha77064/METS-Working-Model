@@ -2,8 +2,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Keeps the session tokens that the server gives after the face check.
 ///
-/// Employees and Team Leads share this one store: the access token signs
-/// each request, and the refresh token renews it without a new sign-in.
+/// Employees and Team Leads share this one store.
 abstract class TokenStore {
   Future<String?> read();
   Future<String?> readRefresh();
@@ -15,8 +14,7 @@ abstract class TokenStore {
   Future<void> delete();
 }
 
-/// Stores the tokens encrypted on the phone (Android Keystore), so other
-/// apps can't read them.
+/// Stores the tokens securely on the phone.
 class SecureTokenStore implements TokenStore {
   static const _key = 'access_token';
   static const _refreshKey = 'refresh_token';
@@ -31,7 +29,12 @@ class SecureTokenStore implements TokenStore {
   @override
   Future<void> save(String token, {String? refresh}) async {
     await _storage.write(key: _key, value: token);
-    if (refresh != null) await _storage.write(key: _refreshKey, value: refresh);
+
+    if (refresh == null) {
+      await _storage.delete(key: _refreshKey);
+    } else {
+      await _storage.write(key: _refreshKey, value: refresh);
+    }
   }
 
   @override
@@ -55,7 +58,7 @@ class MemoryTokenStore implements TokenStore {
   @override
   Future<void> save(String token, {String? refresh}) async {
     this.token = token;
-    if (refresh != null) this.refresh = refresh;
+    this.refresh = refresh;
   }
 
   @override
