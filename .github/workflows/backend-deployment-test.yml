@@ -20,7 +20,7 @@ jobs:
 
     env:
       AWS_REGION: ap-southeast-2
-      IMAGE_URI: 462768838211.dkr.ecr.ap-southeast-2.amazonaws.com/mets-backend:2ba4eec8561b7f954649031593683b40971f2931
+      IMAGE_URI: 462768838211.dkr.ecr.ap-southeast-2.amazonaws.com/mets-backend@sha256:a85c6586fd5e290a824b3f88b09efc4ad65636417695789420d95ad364dde0f4
 
     steps:
       - name: Configure AWS credentials
@@ -55,6 +55,14 @@ jobs:
             sleep 2
           done
           exit 1
+
+      - name: Migrate isolated test database
+        run: |
+          docker run --rm --network mets-deployment-test \
+            -e DATABASE_URL=postgresql+psycopg://postgres:ci_test_password@mets-test-db:5432/mets_test \
+            -e SECRET_KEY="$(openssl rand -hex 32)" \
+            -e FACE_CHECK_ENABLED=false \
+            "$IMAGE_URI" python -m alembic upgrade head
 
       - name: Start candidate backend
         run: |
