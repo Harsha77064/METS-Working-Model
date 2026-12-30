@@ -200,6 +200,8 @@ docker compose up --build
 docker compose exec backend python -m app.create_admin
 ```
 
+The API container does not run database migrations during startup. Compose runs the separate `migrate` service and waits for it to complete successfully before starting the backend. For an existing deployment, review and back up the database before applying migrations.
+
 Then open http://localhost:5173. Set `POSTGRES_PASSWORD` and `SECRET_KEY` in a `.env` file in the repository root before using it for anything beyond a demo.
 
 ## Running the tests
