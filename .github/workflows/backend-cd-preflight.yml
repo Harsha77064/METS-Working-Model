@@ -1,3 +1,4 @@
+
 name: METS Backend CD Preflight
 
 on:
@@ -41,7 +42,7 @@ jobs:
           COMMAND_ID=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
             --document-name "$DOCUMENT_NAME" \
-            --document-version "1" \
+            --document-version "2" \
             --comment "METS GitHub CD preflight" \
             --query "Command.CommandId" \
             --output text)
