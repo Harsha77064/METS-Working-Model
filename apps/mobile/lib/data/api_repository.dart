@@ -35,7 +35,7 @@ class ApiRepository implements Repository {
 
   @override
   Future<void> logIn(String login, String password) async {
-    final body = await _api.post('/auth/login', {
+    final body = await _api.postUnauthenticated('/auth/login', {
       'login': login.trim(),
       'password': password,
     });
@@ -60,6 +60,7 @@ class ApiRepository implements Repository {
     final body = await _api.upload(
       'POST',
       '/auth/face',
+      auth: false,
       fields: {'login_token': loginToken},
       files: [if (selfie != null) UploadFile('selfie', selfie, 'selfie.jpg')],
     );
