@@ -1,0 +1,84 @@
+name: METS Release Validation
+
+on:
+  push:
+    branches: [deployment/devops-integration]
+    paths: [.github/workflows/backend-release-validation.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: mets-release-validation
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/deployment/devops-integration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ap-southeast-2
+          allowed-account-ids: '462768838211'
+          role-to-assume: arn:aws:iam::462768838211:role/METS-GitHub-Deployment-Role
+
+      - name: Validate both SSM documents
+        shell: bash
+        run: |
+          set -euo pipefail
+          instance=i-081b781bb76ebc6c3
+
+          for doc in METS-Production-Deploy METS-Production-Rollback; do
+
+            id=$(aws ssm send-command \
+              --instance-ids "$instance" \
+              --document-name "$doc" \
+              --document-version 1 \
+              --query Command.CommandId \
+              --output text)
+
+            echo "$doc $id"
+
+            for i in {1..72}; do
+              sleep 5
+
+              if ! result=$(aws ssm get-command-invocation \
+                --instance-id "$instance" \
+                --command-id "$id" \
+                --query '[Status,ResponseCode]' \
+                --output text 2>&1); then
+
+                [[ "$result" == *InvocationDoesNotExist* ]] && continue
+                echo "Unable to read SSM result"
+                exit 1
+              fi
+
+              read -r status code <<< "$result"
+
+              case "$status" in
+                Success)
+                  test "$code" = 0
+                  echo "PASS $doc"
+                  break
+                  ;;
+                Pending|InProgress|Delayed)
+                  continue
+                  ;;
+                *)
+                  echo "FAILED $doc $status"
+                  exit 1
+                  ;;
+              esac
+            done
+
+            test "${status:-}" = Success
+            unset status
+          done
+
+          echo "SUCCESS: METS release validation completed"
