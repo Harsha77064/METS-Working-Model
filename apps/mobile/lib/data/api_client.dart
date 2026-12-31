@@ -11,16 +11,12 @@ import 'token_store.dart';
 class UploadFile {
   const UploadFile(this.field, this.bytes, this.filename);
 
-  final String field; // the form field name, e.g. "photos"
+  final String field;
   final Uint8List bytes;
   final String filename;
 }
 
-/// Sends requests to the backend and reads its JSON answers.
-///
-/// - Adds `Authorization: Bearer <token>` once the employee is logged in.
-/// - Turns every problem (no internet, timeout, error answer, unreadable
-///   JSON) into an ApiException with a message the employee can understand.
+/// Sends Employee API requests and handles access-token refresh.
 class ApiClient {
   ApiClient({
     required String baseUrl,
@@ -32,57 +28,91 @@ class ApiClient {
            : baseUrl,
        _client = client ?? http.Client();
 
-  final String baseUrl; // e.g. "https://api.example.com/v1"
+  final String baseUrl;
   final TokenStore tokens;
   final Duration timeout;
   final http.Client _client;
+
+  Future<bool>? _refreshing;
 
   Uri _uri(String path, [Map<String, String>? query]) {
     final uri = Uri.parse('$baseUrl$path');
     return query == null ? uri : uri.replace(queryParameters: query);
   }
 
-  Future<Object?> get(String path, {Map<String, String>? query}) =>
-      _send(http.Request('GET', _uri(path, query)));
+  Future<Object?> get(
+    String path, {
+    Map<String, String>? query,
+    bool auth = true,
+  }) =>
+      _send(
+        () => http.Request('GET', _uri(path, query)),
+        auth: auth,
+      );
 
-  /// Sends [body] as JSON.
   Future<Object?> post(String path, [Object? body]) =>
-      _sendJson('POST', path, body);
+      _sendJson('POST', path, body, auth: true);
+
+  Future<Object?> postUnauthenticated(String path, [Object? body]) =>
+      _sendJson('POST', path, body, auth: false);
 
   Future<Object?> put(String path, [Object? body]) =>
-      _sendJson('PUT', path, body);
+      _sendJson('PUT', path, body, auth: true);
 
-  Future<Object?> _sendJson(String method, String path, Object? body) {
-    final request = http.Request(method, _uri(path))
-      ..headers['Content-Type'] = 'application/json'
-      ..body = jsonEncode(body ?? const {});
-    return _send(request);
+  Future<Object?> _sendJson(
+    String method,
+    String path,
+    Object? body, {
+    required bool auth,
+  }) {
+    return _send(
+      () => http.Request(method, _uri(path))
+        ..headers['Content-Type'] = 'application/json'
+        ..body = jsonEncode(body ?? const {}),
+      auth: auth,
+    );
   }
 
-  /// Sends files with a form ("multipart/form-data"). The other data goes
-  /// as JSON text in a field called "data".
+  /// Rebuilds the multipart request on every attempt so uploads can retry.
   Future<Object?> upload(
     String method,
     String path, {
     Map<String, dynamic>? data,
     Map<String, String> fields = const {},
     List<UploadFile> files = const [],
+    bool auth = true,
   }) {
-    final request = http.MultipartRequest(method, _uri(path))
-      ..fields.addAll(fields);
-    if (data != null) request.fields['data'] = jsonEncode(data);
-    for (final f in files) {
-      request.files.add(
-        http.MultipartFile.fromBytes(f.field, f.bytes, filename: f.filename),
-      );
-    }
-    return _send(request);
+    return _send(() {
+      final request = http.MultipartRequest(method, _uri(path))
+        ..fields.addAll(fields);
+      if (data != null) request.fields['data'] = jsonEncode(data);
+      for (final file in files) {
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            file.field,
+            file.bytes,
+            filename: file.filename,
+          ),
+        );
+      }
+      return request;
+    }, auth: auth);
   }
 
-  Future<Object?> _send(http.BaseRequest request) async {
-    final token = await tokens.read();
+  Future<Object?> _send(
+    http.BaseRequest Function() build, {
+    required bool auth,
+    bool retried = false,
+  }) async {
+    final request = build();
     request.headers['Accept'] = 'application/json';
-    if (token != null) request.headers['Authorization'] = 'Bearer $token';
+
+    if (auth) {
+      final token = await tokens.read();
+      if (token != null) {
+        request.headers['Authorization'] = 'Bearer $token';
+      }
+    }
 
     final http.Response response;
     try {
@@ -107,10 +137,16 @@ class ApiClient {
     }
 
     if (status >= 200 && status < 300) return body;
+
     if (status == 401) {
+      if (auth && !retried && await _refresh()) {
+        return _send(build, auth: true, retried: true);
+      }
+
       await tokens.delete();
       throw ApiException(_detail(body) ?? 'Please log in again.');
     }
+
     throw ApiException(
       _detail(body) ??
           (status >= 500
@@ -119,7 +155,55 @@ class ApiClient {
     );
   }
 
-  /// FastAPI puts its error message in {"detail": "..."}.
+  /// Shares one refresh operation between simultaneous unauthorized requests.
+  Future<bool> _refresh() {
+    return _refreshing ??= _performRefresh().whenComplete(() {
+      _refreshing = null;
+    });
+  }
+
+  Future<bool> _performRefresh() async {
+    final refreshToken = await tokens.readRefresh();
+    if (refreshToken == null || refreshToken.isEmpty) return false;
+
+    try {
+      final request = http.Request('POST', _uri('/auth/refresh'))
+        ..headers['Accept'] = 'application/json'
+        ..headers['Content-Type'] = 'application/json'
+        ..body = jsonEncode({'refresh_token': refreshToken});
+
+      final response = await http.Response.fromStream(
+        await _client.send(request).timeout(timeout),
+      ).timeout(timeout);
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return false;
+      }
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map) return false;
+
+      final accessToken = decoded['access_token'];
+      if (accessToken is! String || accessToken.isEmpty) return false;
+
+      // Some backends rotate refresh tokens; others omit the field.
+      // Preserve the current refresh token if no replacement is returned.
+      final replacement = decoded['refresh_token'];
+      final nextRefresh = replacement is String && replacement.isNotEmpty
+          ? replacement
+          : refreshToken;
+
+      await tokens.save(accessToken, refresh: nextRefresh);
+      return true;
+    } on TimeoutException {
+      return false;
+    } on http.ClientException {
+      return false;
+    } on FormatException {
+      return false;
+    }
+  }
+
   String? _detail(Object? body) {
     if (body is Map && body['detail'] is String) return body['detail'];
     return null;
@@ -132,8 +216,6 @@ class ApiClient {
     );
   }
 
-  /// Reads an answer with [read]. If the JSON isn't what the app expects,
-  /// the employee sees a message instead of a crash.
   T parse<T>(Object? body, T Function(Object? body) read) {
     try {
       return read(body);
